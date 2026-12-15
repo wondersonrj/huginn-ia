@@ -35,3 +35,48 @@ registro de autorização humana não é reconstruído por suposição.
 IDs, SHAs e passos de reprodução estão em [AutoDev](../AUTODEV.md#ensaio-observável-14).
 Os resultados finais de CI do PR de correção são registrados na descrição do
 próprio PR, evitando registrar um SHA anterior como se fosse o head final.
+
+## #21 — perfis Oracle persistentes para homologação Windows
+
+Depois do MVP #18/PR #19, a #21 e seu comentário de encaminhamento autorizaram
+um gerenciador local seguro. A branch feature/issue-21-secure-connections parte
+da main ddba0cc. O modelo usa DPAPI CurrentUser e diretório fora da instalação,
+com ACL privada e seleção não persistida. Não altera produção nem a conta Oracle.
+
+A migração preserva o ambiente anterior somente por escolha explícita e não
+retorna senha ao navegador. Revisões impedem abas antigas de consultar outro
+destino após troca/edição. [Guia técnico](../CONEXOES_SALVAS.md) registra limites,
+recuperação e critérios de validação. CI do PR distingue mocks Linux, DPAPI/ACL
+nativos Windows e homologação Oracle real ainda pendente. Não se inventa teste
+em cliente nem se conclui a #10 apenas por manter este registro.
+
+## #23 — instalador/onboarding sem comandos
+
+Relato do operador em #21: token de 31 caracteres rejeitado, alteração posterior
+de ambiente não adotada e segunda abertura com conflito 8000. O encaminhamento
+#23 autorizou instalador MVP e coordenação com #20/#21 sem merge/release.
+Decisão: PR dependente de #22, instalador por usuário e token DPAPI automático;
+Cookie efêmero HttpOnly depende de SID do peer TCP, não só Origin. Reabertura
+exige prova HMAC da instância; porta de terceiros é preservada.
+
+[Limites, testes e manutenção](../INSTALACAO_WINDOWS.md) registram ausência de
+Authenticode, família de runtime, artifacts pré/pós-merge e Oracle real pendente.
+Nenhuma credencial/certificado foi solicitada ou política de produção alterada.
+
+Consolidação #23: #22 integrado por squash em main (`7cbf8e2`). Reaplicados
+apenas os commits do instalador no PR #24, sem conflitos e sem duplicação do
+cofre. Base de revisão/CI passa a main. Revalidação e artifact consolidado
+registrados no PR #24; sem merge, release ou publicação em produção.
+
+#25: diagnóstico contextual por tabela, sem JOIN obrigatório ALL_TABLES, prova
+SELECT sem linhas, descoberta limitada de owners/sinônimos sem escolha automática.
+Updater preparado para commit assinado e identidade da versão ativa; ativação
+bloqueada por infraestrutura/aprovação, sem release. Transição por instalador
+preserva dados; CI verifica desktop/DPAPI, rede e rollback. Ver MANUAL_MESTRE.
+
+#27 / PR #28: manter AppId/caminho e usar upgrade Inno in-place, sem executar
+uninstaller antigo. Preflight do Setup novo, shutdown DPAPI/HMAC/SID, lock de SO,
+backup privado e rollback de bootstrap/configuração/registro/atalhos/cofre.
+Recuperação ao repetir Setup; preservar dados por padrão no uninstall e evitar
+limpeza recursiva de arquivos extras. CI EXEs 0.2.0/0.3.0 + portátil → 0.3.1;
+resultados/artifact no PR. Sem reboot, Oracle real, merge ou release.

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ConnectionManager, type Connection } from './ConnectionManager'
 
 type Kind = 'produtos' | 'fornecedores'
 type Health = { modo: 'simulado' | 'oracle'; conectado: boolean; disponivel: boolean; mensagem: string }
 type Result = { modo: 'simulado' | 'oracle'; itens: { codigo: string; nome: string }[]; pagina: number; tamanho: number; tem_proxima: boolean; limite_atingido: boolean }
-type Schema = { modo: string; validado_no_oracle: boolean; tabelas: { tabela: string; validado: boolean; colunas: { nome: string; tipo: string }[] }[] }
+type Schema = { modo: string; validado_no_oracle: boolean; mensagem?: string; owner_configurado?: string; contexto?: { schema_sessao?: string; usuario_sessao?: string }; tabelas: { tabela: string; validado: boolean; causa?: string; acao?: string; owners_candidatos?: string[]; sinonimos?: { owner: string; destino_owner: string; destino_tabela: string; remoto: boolean }[]; descoberta_limitada?: boolean; descoberta_indisponivel?: boolean; colunas: { nome: string; tipo: string }[] }[] }
 
-export function WinthorCatalog({ token, onTokenChange }: { token: string; onTokenChange: (value: string) => void }) {
+export function WinthorCatalog({ token, onTokenChange, automatic = false }: { token: string; onTokenChange: (value: string) => void; automatic?: boolean }) {
+  const [connection, setConnection] = useState<Connection | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
   const [kind, setKind] = useState<Kind>('produtos')
   const [code, setCode] = useState('')
@@ -23,7 +25,7 @@ export function WinthorCatalog({ token, onTokenChange }: { token: string; onToke
     active.current?.abort()
     setBusy(false); setResult(null); setSchema(null); setError('')
   }
-  useEffect(() => { reset(); setHealth(null) }, [token])
+  useEffect(() => { reset(); setHealth(null); setConnection(null) }, [token, automatic])
   useEffect(() => () => { active.current?.abort() }, [])
 
   async function request(action: 'health' | 'diagnostico' | Kind, page = 1) {
@@ -36,9 +38,9 @@ export function WinthorCatalog({ token, onTokenChange }: { token: string; onToke
     if (action === 'health') { setHealth(null); setSchema(null) }
     try {
       const response = await fetch(`/api/winthor/${action}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(action === 'health' || action === 'diagnostico' ? {} : {
-          codigo: code === '' ? null : Number(code), nome: name.trim(), pagina: page, tamanho: size,
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(automatic ? {} : { Authorization: `Bearer ${token}` }) },
+        body: JSON.stringify({ ...(connection ? { connection_id: connection.id, connection_revision: connection.revision } : {}),
+          ...(action === 'health' || action === 'diagnostico' ? {} : { codigo: code === '' ? null : Number(code), nome: name.trim(), pagina: page, tamanho: size }),
         }), signal: controller.signal, cache: 'no-store',
       })
       const data = await response.json()
@@ -63,12 +65,15 @@ export function WinthorCatalog({ token, onTokenChange }: { token: string; onToke
     <div className="panel-head"><div><h2 id="winthor-title">Consultas WinThor</h2>
       <p>Produtos e fornecedores em somente leitura. Configuração Oracle permanece no servidor local.</p></div></div>
     <form className="catalog-auth" onSubmit={(e: FormEvent) => { e.preventDefault(); void request('health') }}>
-      <label>Token de acesso local<input type="password" required minLength={32} maxLength={512} autoComplete="off"
-        value={token} onChange={e => onTokenChange(e.target.value)} /></label>
+      {!automatic && <label>Token de acesso local<input type="password" required minLength={32} maxLength={512} autoComplete="off"
+        value={token} onChange={e => onTokenChange(e.target.value)} /></label>}
       <button className="oracle-test" disabled={busy} type="submit">Verificar conexão WinThor</button>
-      <button className="oracle-test" type="button" onClick={() => { onTokenChange(''); reset(); setHealth(null) }}>Encerrar acesso</button>
+      {!automatic && <button className="oracle-test" type="button" onClick={() => { onTokenChange(''); reset(); setHealth(null) }}>Encerrar acesso</button>}
     </form>
-    <p className="notice">O token fica apenas na memória desta página. Ao encerrar o acesso ou recarregar, os resultados e o token são apagados. Não informe a senha Oracle aqui.</p>
+    {!automatic && <p className="notice">O token fica apenas na memória desta página. Ao encerrar o acesso ou recarregar, os resultados e o token são apagados. Não informe a senha Oracle aqui.</p>}
+    <ConnectionManager automatic={automatic} token={token} onChange={selected => { reset(); setHealth(null); setConnection(selected) }}/>
+    {automatic && <p className="success">Acesso Windows protegido confirmado. Primeiro uso: cadastre, teste e selecione uma conexão abaixo; não é necessário digitar token.</p>}
+    {connection && <p className={connection.environment === 'PRODUCAO' ? 'production-destination' : 'notice'}>Consultas direcionadas a: {connection.name} — {connection.environment === 'PRODUCAO' ? 'PRODUÇÃO' : 'TESTE'}</p>}
     {health && <div className="connection-state" role="status">
       <strong>{health.modo === 'simulado' ? 'SIMULAÇÃO — dados fictícios, sem Oracle' : 'ORACLE — somente leitura'}</strong>
       <p>{health.mensagem}</p>
@@ -88,13 +93,20 @@ export function WinthorCatalog({ token, onTokenChange }: { token: string; onToke
       </fieldset>
       <div className="catalog-actions">
         <button className="oracle-test" type="submit" disabled={!health?.disponivel || busy}>{busy ? 'Consultando…' : 'Buscar cadastros'}</button>
-        <button className="oracle-test" type="button" disabled={!health?.disponivel || busy} onClick={() => { void request('diagnostico') }}>Conferir estrutura de consulta</button>
+        <button className="oracle-test" type="button" disabled={!health?.disponivel || busy} onClick={() => { void request('diagnostico') }}>Diagnosticar estrutura</button>
       </div>
     </form>
     <div aria-live="polite">{busy && <p role="status">Aguarde a resposta do servidor local…</p>}{error && <p className="error" role="alert">{error}</p>}</div>
     {schema && <div className="catalog-schema"><h3>Estrutura para consulta</h3>
-      <p>{schema.validado_no_oracle ? 'Colunas e tipos confirmados nos metadados desta conexão.' : 'Estrutura simulada. Nenhuma coluna foi confirmada em Oracle real.'}</p>
-      <ul>{schema.tabelas.map(t => <li key={t.tabela}>{t.tabela}: {t.colunas.map(c => `${c.nome} (${c.tipo})`).join(', ')}</li>)}</ul></div>}
+      <p>{schema.modo === 'simulado' ? 'Estrutura simulada. Nenhuma coluna foi confirmada em Oracle real.' : schema.validado_no_oracle ? 'Colunas e tipos confirmados nos metadados desta conexão.' : 'Diagnóstico Oracle parcial: confira a causa de cada tabela abaixo.'}</p>
+      <p>{schema.mensagem}</p><p>{schema.contexto?.schema_sessao && `Schema da sessão: ${schema.contexto.schema_sessao} (perfil permanece explícito)`}</p><p>{schema.owner_configurado && `Owner configurado: ${schema.owner_configurado}`}</p>
+      <ul>{schema.tabelas.map(t => <li key={t.tabela}><strong>{t.tabela}</strong>: {t.colunas.map(c => `${c.nome} (${c.tipo})`).join(', ')}
+        <p>{t.causa} — {t.acao}</p>
+        {!!t.owners_candidatos?.length && <p>Owners visíveis (não selecionados): {t.owners_candidatos.join(', ')}. Use Editar conexão para confirmar o destino; depois selecione e verifique novamente.</p>}
+        {t.sinonimos?.map((s, i) => <p key={i}>Sinônimo {s.owner}: {s.destino_owner}.{s.destino_tabela}{s.remoto ? ' (remoto)' : ' (local)'}. Não seguido automaticamente; confirme o destino com o DBA.</p>)}
+        {t.descoberta_limitada && <p>Lista limitada a 20 destinos. Solicite apenas metadados ao DBA.</p>}
+        {t.descoberta_indisponivel && <p>Descoberta de metadados indisponível; isto não comprova ausência de permissão SELECT.</p>}
+      </li>)}</ul></div>}
     {result && <div className="catalog-results">
       <h3>{kind === 'produtos' ? 'Produtos encontrados' : 'Fornecedores encontrados'}</h3>
       <p>{result.modo === 'simulado' ? 'Resultados fictícios de demonstração.' : 'Dados consultados no Oracle, sem alterações no ERP.'}</p>

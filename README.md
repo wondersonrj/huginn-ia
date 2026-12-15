@@ -86,3 +86,24 @@ a demonstração e informe esse token em **Consultas WinThor**. O modo Oracle us
 credenciais somente no servidor e schema validado antes da leitura.
 [Instalação Windows, configuração segura e limitações](docs/WINTHOR_MVP.md).
 Não houve conexão Oracle real nesta entrega; o aceite automático usa dados sintéticos.
+
+## Conexões salvas no Windows
+
+O [gerenciador local de conexões](docs/CONEXOES_SALVAS.md) cadastra, edita, testa,
+seleciona e exclui perfis TESTE/PRODUÇÃO com senha protegida por DPAPI no usuário
+Windows. Após reiniciar, selecione a conexão salva sem reentrar a senha Oracle.
+A seleção é explícita e as consultas continuam somente leitura.
+
+## Instalador Windows de homologação (#23)
+
+[Instalação guiada, abertura com um clique e suporte](docs/INSTALACAO_WINDOWS.md):
+HUGINN-IA-Setup.exe por usuário, runtime incluído, token DPAPI automático e
+configuração Oracle na interface. PR incremental sobre main após o squash de #22, sem merge
+ou release automática; assinatura Authenticode ainda indisponível.
+
+## Atualizar uma instalação existente (#27)
+
+O Setup encontra a instalação do mesmo usuário e substitui os arquivos no mesmo
+diretório, preservando perfis/token DPAPI e configurações. Não desinstale antes.
+[Backup, instância ativa, rollback, portáteis e recuperação](docs/INSTALACAO_WINDOWS.md#atualizar-instalações-anteriores--27--setup-031).
+Sem reiniciar o Windows, merge ou release automática.

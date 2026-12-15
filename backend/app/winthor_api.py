@@ -10,6 +10,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from app import winthor
+from app.connection_store import Conflict, SelectionRequired
+from app.windows_secrets import VaultError
+from app.local_session import app_port, session_authorized, automatic, current_sid
 from app.oracle_connector import connection_diagnostic
 
 router = APIRouter(prefix='/api/winthor')
@@ -19,12 +22,28 @@ if not audit.handlers:
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter('%(message)s'))
     audit.addHandler(handler)
-ORIGINS = {f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (8000, 5173)}
-HOSTS = {f'{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (8000, 5173)}
+if automatic():
+    from pathlib import Path
+    from logging.handlers import RotatingFileHandler
+    from app.windows_secrets import private_permissions
+    state_path = Path(os.environ['HUGINN_STATE_DIR'])
+    private_permissions(state_path, current_sid())
+    audit_path = state_path / 'audit.jsonl'
+    file_handler = RotatingFileHandler(audit_path, maxBytes=1024 * 1024, backupCount=2, encoding='utf-8')
+    private_permissions(audit_path, current_sid())
+    file_handler.setFormatter(logging.Formatter('%(message)s'))
+    audit.addHandler(file_handler)
+ORIGINS = {f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (app_port(), 5173)}
+HOSTS = {f'{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (app_port(), 5173)}
 
 
-class SearchRequest(BaseModel):
+class ContextRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+    connection_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    connection_revision: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+
+
+class SearchRequest(ContextRequest):
     codigo: int | None = Field(default=None, ge=1, le=9999999999)
     nome: str = Field(default='', max_length=80)
     pagina: int = Field(default=1, ge=1, le=100)
@@ -36,6 +55,8 @@ def authorize(request):
             or request.headers.get('host') not in HOSTS
             or (request.headers.get('origin') is not None and request.headers['origin'] not in ORIGINS)):
         raise HTTPException(403, 'Acesso permitido somente pela interface local autorizada')
+    if session_authorized(request):
+        return
     expected = os.environ.get('HUGINN_API_TOKEN', '')
     if len(expected) < 32:
         raise HTTPException(503, 'Configure um token de acesso local com pelo menos 32 caracteres')
@@ -65,15 +86,17 @@ async def handle(request, action):
         try:
             data = json.loads(body)
             if action in {'health', 'diagnostico'}:
-                if data != {}:
-                    raise ValueError('Empty body required')
-                query = None
+                query = ContextRequest.model_validate(data)
             else:
                 query = SearchRequest.model_validate(data)
         except (ValueError, ValidationError):
             raise HTTPException(422, 'Filtros inválidos: código positivo, nome até 80 caracteres, página 1–100 e tamanho 1–50') from None
         try:
-            settings = winthor.Settings.load()
+            settings = await run_in_threadpool(winthor.Settings.load, query.connection_id, query.connection_revision)
+        except (SelectionRequired, Conflict):
+            raise HTTPException(409, 'Selecione e confirme a conexão atual antes de consultar; nenhum destino alternativo foi usado') from None
+        except (VaultError, OSError):
+            raise HTTPException(503, 'Senha/cofre indisponível para este usuário; revise a conexão salva sem fallback automático') from None
         except ValueError:
             raise HTTPException(503, 'Configuração local inválida: revise modo, schema e variáveis Oracle no servidor') from None
         mode = 'simulado' if settings.mode == 'demo' else 'oracle'
@@ -89,13 +112,13 @@ async def handle(request, action):
                                                 query.codigo, query.nome, query.pagina, query.tamanho)
                 count = len(result['itens'])
         except winthor.SchemaUnavailable:
-            raise HTTPException(409, 'Schema não confirmado: solicite ao DBA SELECT nas tabelas e confira as colunas exigidas no diagnóstico') from None
+            raise HTTPException(409, 'Schema não confirmado: execute Diagnosticar estrutura; confira owner e colunas. Não é possível presumir falta de SELECT.') from None
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(502, connection_diagnostic(exc)) from None
         status = 200
-        return dict(**result, request_id=request_id)
+        return dict(**result, request_id=request_id, connection=settings.profile and {k: settings.profile[k] for k in ('id', 'revision', 'name', 'environment')})
     except HTTPException as exc:
         status = exc.status_code
         # Correlate rejected requests as well, without recording their content.
