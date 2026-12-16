@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -54,12 +54,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Upgrade fixture installer failed' }
       - name: Install and use as a Windows operator without commands or token typing
         run: python packaging/windows/installer_smoke.py --installer installer-output/HUGINN-IA-Setup.exe --upgrade upgrade-installer/HUGINN-IA-Setup.exe
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: 5c46882abeceae966fb1ae1560b483f67ab3ce3b
           path: legacy-020
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: 602341d2a6c920404e4c0dcae5f179f50f6c1362
           path: legacy-030
