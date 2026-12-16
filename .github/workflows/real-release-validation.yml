@@ -74,7 +74,7 @@ jobs:
       - name: Destroy private key even if earlier steps failed
         if: always()
         run: python packaging/windows/validation_key.py destroy --directory "$env:KEY_DIRECTORY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: real-release-validation

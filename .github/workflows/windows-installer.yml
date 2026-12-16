@@ -84,7 +84,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Failure installer failed' }
       - name: Historical installed and portable upgrade, rollback and interrupted recovery
         run: python packaging/windows/installer_upgrade_smoke.py --installer installer-output/HUGINN-IA-Setup.exe --broken broken-installer/HUGINN-IA-Setup.exe --old-020 legacy-020/legacy-installer/HUGINN-IA-Setup.exe --old-030 legacy-030/legacy-installer/HUGINN-IA-Setup.exe --portable legacy-020/legacy-package/HUGINN-IA-Windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: HUGINN-IA-Setup-homologation-${{ github.sha }}
           path: |

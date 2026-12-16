@@ -95,7 +95,7 @@ jobs:
           python -m pip install playwright
           python -m playwright install chromium
           python packaging/windows/browser_smoke.py release/HUGINN-IA-Windows-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: HUGINN-IA-Windows-x64
