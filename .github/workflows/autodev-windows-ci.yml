@@ -17,7 +17,7 @@ jobs:
           ref: ${{ inputs.ci_ref }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - uses: actions/setup-node@v4
