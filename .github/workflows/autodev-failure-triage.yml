@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Only trusted default-branch code, never head_sha/ref/artifacts of the PR.
           ref: ${{ github.sha }}
